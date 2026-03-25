@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
+OUT_MAIN="$ROOT_DIR/out/scala-main"
+OUT_TEST="$ROOT_DIR/out/scala-test"
+
+SCALAC_BIN="${SCALAC_BIN:-$(command -v scalac)}"
+SCALA_BIN="${SCALA_BIN:-$(command -v scala)}"
+
+if [[ -z "${SCALAC_BIN:-}" || -z "${SCALA_BIN:-}" ]]; then
+  echo "scalac and scala must be available on PATH" >&2
+  exit 1
+fi
+
+SCALA_REAL_BIN="$(sed -n '2s/^exec "\(.*\)" "\$@"/\1/p' "$SCALA_BIN")"
+if [[ -z "${SCALA_REAL_BIN:-}" ]]; then
+  echo "Unable to resolve the installed scala runtime from $SCALA_BIN" >&2
+  exit 1
+fi
+
+SCALA_HOME="$(cd "$(dirname "$SCALA_REAL_BIN")/.." && pwd)"
+SCALA_JAR="$SCALA_HOME/lib/scala.jar"
+
+if [[ ! -f "$SCALA_JAR" ]]; then
+  echo "Scala runtime jar not found at $SCALA_JAR" >&2
+  exit 1
+fi
+
+rm -rf "$ROOT_DIR/out"
+mkdir -p "$OUT_MAIN" "$OUT_TEST"
+
+MAIN_SOURCES="$(find "$ROOT_DIR/src/main/scala" -name '*.scala' | sort)"
+TEST_SOURCES="$(find "$ROOT_DIR/src/test/scala" -name '*.scala' | sort)"
+
+# Source paths in this repository do not contain spaces, so shell splitting here is intentional.
+"$SCALAC_BIN" -d "$OUT_MAIN" $MAIN_SOURCES
+"$SCALAC_BIN" -classpath "$OUT_MAIN" -d "$OUT_TEST" $TEST_SOURCES
+
+java -cp "$SCALA_JAR:$OUT_MAIN:$OUT_TEST" com.example.linkextractor.LinkExtractorTests
